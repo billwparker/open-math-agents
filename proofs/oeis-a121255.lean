@@ -1,270 +1,147 @@
 import OMAStatements.S_oeis_a121255
 
 /-!
-# A121255: proof of `OMA.S_oeis_a121255.main`
+# A121255: proof of `OMA.S_oeis_a121255.main` (shortened)
 
-`cnt n s t d` is the number of walks of `n` units from `s` ending at `t` with cost `d`. Counting by the first unit
-gives `cnt (n+1) = step (cnt n)`, a linear recursion. A memoized table `tab` computes the same counts for `d ≤ 10`,
-and the kernel checks once (`base`) that the counts at `n = 3..8` satisfy the polynomial
-x³(x−1)(x²−3x+1)² = x⁸ − 7x⁷ + 17x⁶ − 17x⁵ + 7x⁴ − x³. Linearity of `step` carries this to every `n`, so
-`f n = circuits n 10` satisfies it too. Hence `difference f (n+4) = difference f (n+3)`, and with the first values
-`difference f = 0`. The closed form and the series identity follow.
+`c n s t d` counts walks of `n` units from `s` to `t` of cost `d`; counting by the first unit gives
+`c (n+1) = U (c n)`. A memoized table `T` agrees with `c` for costs ≤ 10, and the kernel checks once (`B`)
+that x³(x−1)(x²−3x+1)² annihilates the table at n = 3..8. Linearity of `U` carries this to every `n` (`A`).
+The closed form follows by strong induction from it and the matching identity for `formula 0` (`G`); the
+recurrence follows from the closed form, and the series identity from the recurrence.
 -/
 
-namespace OMA.A121255Proof
+open OMA.S_oeis_a121255 PowerSeries
 
-open OMA.S_oeis_a121255
+namespace OMA.Q
 
-/-! ## Counting walks by their first unit -/
+def c (n : ℕ) (s t : Pair) (d : ℕ) : ℕ := (walks n s).count (t, d)
 
-/-- Walks of `n` units from `s` that end at `t` with total cost `d`. -/
-def cnt (n : ℕ) (s t : Pair) (d : ℕ) : ℕ := (walks n s).count (t, d)
-
-/-- One unit step of the count recursion. -/
-def step (F : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) : ℕ :=
+def U (F : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) : ℕ :=
   ((unitSteps s).map fun u => if u.2 ≤ d then F u.1 t (d - u.2) else 0).sum
 
-lemma count_shift (L : List (Pair × ℕ)) (c : ℕ) (t : Pair) (d : ℕ) :
-    (L.map fun v => (v.1, c + v.2)).count (t, d) = if c ≤ d then L.count (t, d - c) else 0 := by
+lemma cs (L : List (Pair × ℕ)) (k : ℕ) (t : Pair) (d : ℕ) :
+    (L.map fun v => (v.1, k + v.2)).count (t, d) = if k ≤ d then L.count (t, d - k) else 0 := by
   induction L with
   | nil => split_ifs <;> simp
-  | cons a L ih =>
-    obtain ⟨a1, a2⟩ := a
-    simp only [List.map_cons, List.count_cons, ih]
-    by_cases h : c ≤ d
-    · simp only [h, if_true, beq_iff_eq, Prod.mk.injEq]
-      congr 1
-      by_cases h1 : a1 = t <;> by_cases h2 : a2 = d - c <;> simp [h1, h2] <;> omega
-    · simp only [h, if_false, beq_iff_eq, Prod.mk.injEq, zero_add]
-      split_ifs with h3
-      · omega
-      · rfl
+  | cons a L ih => by_cases h : k ≤ d <;> by_cases e : a.1 = t <;> simp [List.count_cons, ih, h, e, Prod.ext_iff] <;> (try split_ifs) <;> omega
 
-lemma count_flatMap' {α β : Type} [BEq β] (l : List α) (f : α → List β) (x : β) :
-    (l.flatMap f).count x = (l.map fun a => (f a).count x).sum := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp [List.flatMap_cons, List.count_append, ih]
-
-lemma cnt_succ (n : ℕ) : cnt (n + 1) = step (cnt n) := by
+lemma cS (n : ℕ) : c (n + 1) = U (c n) := by
   funext s t d
-  simp only [cnt, step, walks, count_flatMap', count_shift]
+  simp [c, U, walks, List.count_flatMap, cs, Function.comp_def]
 
-lemma cnt_zero (s t : Pair) (d : ℕ) : cnt 0 s t d = if s = t ∧ d = 0 then 1 else 0 := by
-  simp only [cnt, walks, List.count_singleton, beq_iff_eq, Prod.mk.injEq]
-  by_cases h1 : s = t <;> by_cases h2 : d = 0 <;> simp [h1, h2, eq_comm]
-
-/-! ## Linearity of `step` -/
-
-lemma sum_ite_add (l : List (Pair × ℕ)) (d : ℕ) (F G : Pair × ℕ → ℕ) :
-    (l.map fun u => if u.2 ≤ d then F u + G u else 0).sum =
-      (l.map fun u => if u.2 ≤ d then F u else 0).sum + (l.map fun u => if u.2 ≤ d then G u else 0).sum := by
-  induction l with
+/-- `U` is linear. -/
+lemma L3 (a b e : ℕ) (F G H : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) :
+    U (fun s t d => a * F s t d + b * G s t d + e * H s t d) s t d = a * U F s t d + b * U G s t d + e * U H s t d := by
+  unfold U
+  induction unitSteps s with
   | nil => simp
   | cons u l ih => simp only [List.map_cons, List.sum_cons, ih]; split_ifs <;> ring
 
-lemma sum_ite_mul (l : List (Pair × ℕ)) (d a : ℕ) (F : Pair × ℕ → ℕ) :
-    (l.map fun u => if u.2 ≤ d then a * F u else 0).sum = a * (l.map fun u => if u.2 ≤ d then F u else 0).sum := by
-  induction l with
-  | nil => simp
-  | cons u l ih => simp only [List.map_cons, List.sum_cons, ih]; split_ifs <;> ring
-
-lemma step_add (F G : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) :
-    step (fun s t d => F s t d + G s t d) s t d = step F s t d + step G s t d :=
-  sum_ite_add _ d (fun u => F u.1 t (d - u.2)) (fun u => G u.1 t (d - u.2))
-
-lemma step_mul (a : ℕ) (F : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) :
-    step (fun s t d => a * F s t d) s t d = a * step F s t d :=
-  sum_ite_mul _ d a (fun u => F u.1 t (d - u.2))
-
-/-- `step` only looks at costs `≤ d`. -/
-lemma step_congr (F G : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ)
-    (h : ∀ u e, e ≤ d → F u t e = G u t e) : step F s t d = step G s t d := by
-  unfold step
+/-- `U` only reads costs `≤ d`. -/
+lemma cg (F G : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) (h : ∀ u e, e ≤ d → F u t e = G u t e) :
+    U F s t d = U G s t d := by
+  unfold U
   congr 1
   apply List.map_congr_left
   intro u _
-  split_ifs with hu
+  split_ifs
   · exact h _ _ (Nat.sub_le _ _)
   · rfl
 
-/-! ## The memoized table and the kernel-checked certificate -/
+def look (T : List (List (List ℕ))) (s t : Pair) (d : ℕ) : ℕ := ((T.getD s.val []).getD t.val []).getD d 0
 
-abbrev Tab := List (List (List ℕ))
-
-def look (T : Tab) (s t : Pair) (d : ℕ) : ℕ := ((T.getD s.val []).getD t.val []).getD d 0
-
-def build (F : Pair → Pair → ℕ → ℕ) : Tab :=
+def bd (F : Pair → Pair → ℕ → ℕ) : List (List (List ℕ)) :=
   List.ofFn fun s : Pair => List.ofFn fun t : Pair => List.ofFn fun d : Fin 11 => F s t d.val
 
-def tab : ℕ → Tab
-  | 0 => build fun s t d => if s = t ∧ d = 0 then 1 else 0
-  | n + 1 => build (step (look (tab n)))
+def T : ℕ → List (List (List ℕ))
+  | 0 => bd (c 0)
+  | n + 1 => bd (U (look (T n)))
 
-lemma look_build (F : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) (hd : d ≤ 10) :
-    look (build F) s t d = F s t d := by
-  unfold look build
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, s.isLt, t.isLt, show d < 11 by omega, dite_true,
-    Option.getD_some, Fin.eta]
+lemma lb (F : Pair → Pair → ℕ → ℕ) (s t : Pair) (d : ℕ) (h : d ≤ 10) : look (bd F) s t d = F s t d := by
+  simp only [look, bd, List.getD_eq_getElem?_getD, List.getElem?_ofFn, s.isLt, t.isLt, show d < 11 by omega,
+    dite_true, Option.getD_some, Fin.eta]
 
-lemma cnt_eq_tab (n : ℕ) : ∀ s t d, d ≤ 10 → cnt n s t d = look (tab n) s t d := by
+lemma cT (n : ℕ) : ∀ s t d, d ≤ 10 → c n s t d = look (T n) s t d := by
   induction n with
-  | zero => intro s t d hd; rw [cnt_zero, tab, look_build _ _ _ _ hd]
-  | succ n ih =>
-    intro s t d hd
-    rw [cnt_succ, tab, look_build _ _ _ _ hd]
-    exact step_congr _ _ _ _ _ fun u e he => ih u t e (le_trans he hd)
+  | zero => intro s t d h; rw [T, lb _ _ _ _ h]
+  | succ n ih => intro s t d h; rw [cS, T, lb _ _ _ _ h]; exact cg _ _ _ _ _ fun u e he => ih u t e (by omega)
 
-/-- The finite certificate: x³(x−1)(x²−3x+1)² annihilates the counts, checked on the table at n = 3..8. -/
-theorem base : ∀ s t : Pair, ∀ d : Fin 11,
-    7 * look (tab 4) s t d + 17 * look (tab 6) s t d + look (tab 8) s t d =
-      look (tab 3) s t d + 17 * look (tab 5) s t d + 7 * look (tab 7) s t d := by
+theorem B : ∀ s t : Pair, ∀ d : Fin 11,
+    7 * look (T 4) s t d + 17 * look (T 6) s t d + 1 * look (T 8) s t d =
+      1 * look (T 3) s t d + 17 * look (T 5) s t d + 7 * look (T 7) s t d := by
   decide +kernel
 
-/-! ## The annihilating polynomial holds for every `n` -/
-
-theorem annihilate (n : ℕ) : ∀ s t d, d ≤ 10 →
-    7 * cnt (n + 4) s t d + 17 * cnt (n + 6) s t d + cnt (n + 8) s t d =
-      cnt (n + 3) s t d + 17 * cnt (n + 5) s t d + 7 * cnt (n + 7) s t d := by
+theorem A (n : ℕ) : ∀ s t d, d ≤ 10 →
+    7 * c (n + 4) s t d + 17 * c (n + 6) s t d + 1 * c (n + 8) s t d =
+      1 * c (n + 3) s t d + 17 * c (n + 5) s t d + 7 * c (n + 7) s t d := by
   induction n with
-  | zero =>
-    intro s t d hd
-    simp only [Nat.zero_add]
-    rw [cnt_eq_tab 4 s t d hd, cnt_eq_tab 6 s t d hd, cnt_eq_tab 8 s t d hd, cnt_eq_tab 3 s t d hd,
-      cnt_eq_tab 5 s t d hd, cnt_eq_tab 7 s t d hd]
-    exact base s t ⟨d, by omega⟩
+  | zero => intro s t d h; simp only [cT _ _ _ _ h]; exact B s t ⟨d, by omega⟩
   | succ n ih =>
-    intro s t d hd
-    have e : ∀ k, cnt (n + 1 + k) = step (cnt (n + k)) := fun k => by
-      rw [show n + 1 + k = n + k + 1 by omega, cnt_succ]
-    have k : ∀ j, cnt (n + 1 + j) s t d = step (cnt (n + j)) s t d := fun j => by rw [e j]
-    have lhs : 7 * step (cnt (n + 4)) s t d + 17 * step (cnt (n + 6)) s t d + step (cnt (n + 8)) s t d =
-        step (fun s t d => 7 * cnt (n + 4) s t d + 17 * cnt (n + 6) s t d + cnt (n + 8) s t d) s t d := by
-      rw [step_add, step_add, step_mul, step_mul]
-    have rhs : step (cnt (n + 3)) s t d + 17 * step (cnt (n + 5)) s t d + 7 * step (cnt (n + 7)) s t d =
-        step (fun s t d => cnt (n + 3) s t d + 17 * cnt (n + 5) s t d + 7 * cnt (n + 7) s t d) s t d := by
-      rw [step_add, step_add, step_mul, step_mul]
-    have X := step_congr (fun s t d => 7 * cnt (n + 4) s t d + 17 * cnt (n + 6) s t d + cnt (n + 8) s t d)
-      (fun s t d => cnt (n + 3) s t d + 17 * cnt (n + 5) s t d + 7 * cnt (n + 7) s t d) s t d
-      fun u e he => ih u t e (le_trans he hd)
-    have k3 := k 3; have k4 := k 4; have k5 := k 5; have k6 := k 6; have k7 := k 7; have k8 := k 8
-    omega
+    intro s t d h
+    have k : ∀ j, c (n + 1 + j) = U (c (n + j)) := fun j => by rw [show n + 1 + j = n + j + 1 by omega, cS]
+    rw [k, k, k, k, k, k, ← L3, ← L3]
+    exact cg _ _ _ _ _ fun u e he => ih u t e (by omega)
 
-/-! ## The sequence f n = circuits n 10 -/
+lemma ct (n : ℕ) : circuits n 10 = ∑ s : Pair, (look (T n) s s 10 : ℤ) :=
+  Finset.sum_congr rfl fun s _ => by rw [← cT n s s 10 le_rfl]; rfl
 
-lemma circuits_eq (n : ℕ) : circuits n 10 = ∑ s : Pair, (cnt n s s 10 : ℤ) := rfl
-
-theorem f_annihilate (n : ℕ) :
+theorem fA (n : ℕ) :
     7 * circuits (n + 4) 10 + 17 * circuits (n + 6) 10 + circuits (n + 8) 10 =
       circuits (n + 3) 10 + 17 * circuits (n + 5) 10 + 7 * circuits (n + 7) 10 := by
-  simp only [circuits_eq, Finset.mul_sum, ← Finset.sum_add_distrib]
-  apply Finset.sum_congr rfl
-  intro s _
-  exact_mod_cast annihilate n s s 10 le_rfl
+  simp only [circuits, Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact Finset.sum_congr rfl fun s _ => by have := A n s s 10 le_rfl; simp only [one_mul] at this; exact_mod_cast this
 
-lemma circuits_tab (n : ℕ) : circuits n 10 = ∑ s : Pair, (look (tab n) s s 10 : ℤ) := by
-  rw [circuits_eq]
-  exact Finset.sum_congr rfl fun s _ => by rw [cnt_eq_tab n s s 10 le_rfl]
-
-lemma f0 : circuits 0 10 = 0 := by rw [circuits_tab]; decide +kernel
-lemma f1 : circuits 1 10 = 0 := by rw [circuits_tab]; decide +kernel
-lemma f2 : circuits 2 10 = 8 := by rw [circuits_tab]; decide +kernel
-lemma f3 : circuits 3 10 = 36 := by rw [circuits_tab]; decide +kernel
-lemma f4 : circuits 4 10 = 128 := by rw [circuits_tab]; decide +kernel
-lemma f5 : circuits 5 10 = 420 := by rw [circuits_tab]; decide +kernel
-lemma f6 : circuits 6 10 = 1320 := by rw [circuits_tab]; decide +kernel
-lemma f7 : circuits 7 10 = 4032 := by rw [circuits_tab]; decide +kernel
-
-/-! ## Clause 1: the recurrence -/
-
-theorem recurrence : ∀ n, difference (fun m => circuits m 10) n = 0 := by
-  have shift : ∀ n, difference (fun m => circuits m 10) (n + 4) = difference (fun m => circuits m 10) (n + 3) := by
-    intro n
-    simp only [difference]
-    have h := f_annihilate n
-    have h' := f_annihilate (n + 1)
-    simp only [show n + 1 + 3 = n + 4 by omega, show n + 1 + 4 = n + 5 by omega, show n + 1 + 5 = n + 6 by omega,
-      show n + 1 + 6 = n + 7 by omega, show n + 1 + 7 = n + 8 by omega, show n + 1 + 8 = n + 9 by omega] at h'
-    simp only [show n + 4 + 4 = n + 8 by omega, show n + 4 + 3 = n + 7 by omega, show n + 4 + 2 = n + 6 by omega,
-      show n + 4 + 1 = n + 5 by omega, show n + 3 + 1 = n + 4 by omega]
-    linear_combination h
-  have d3 : difference (fun m => circuits m 10) 3 = 0 := by
-    simp only [difference]; rw [f3, f4, f5, f6, f7]; norm_num
-  intro n
-  rcases Nat.lt_or_ge n 3 with h | h
-  · interval_cases n <;> simp only [difference] <;> norm_num [f0, f1, f2, f3, f4, f5, f6]
-  · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le h
-    induction k with
-    | zero => simpa using d3
-    | succ k ih =>
-      rw [show 3 + (k + 1) = k + 4 by omega, shift, show k + 3 = 3 + k by omega]
-      exact ih (by omega)
-
-/-! ## Clause 3: the closed form -/
-
-lemma fib_step (n : ℕ) : (Nat.fib (2 * (n + 2)) : ℤ) = 3 * Nat.fib (2 * (n + 1)) - Nat.fib (2 * n) := by
-  have h1 : Nat.fib (2 * n + 2) = Nat.fib (2 * n) + Nat.fib (2 * n + 1) := Nat.fib_add_two
-  have h2 : Nat.fib (2 * n + 3) = Nat.fib (2 * n + 1) + Nat.fib (2 * n + 2) := Nat.fib_add_two
-  have h3 : Nat.fib (2 * n + 4) = Nat.fib (2 * n + 2) + Nat.fib (2 * n + 3) := Nat.fib_add_two
-  rw [show 2 * (n + 2) = 2 * n + 4 by ring, show 2 * (n + 1) = 2 * n + 2 by ring, h3, h2, h1]
+lemma fs (n : ℕ) : (Nat.fib (2 * n + 4) : ℤ) = 3 * Nat.fib (2 * n + 2) - Nat.fib (2 * n) := by
+  simp only [Nat.fib_add_two, show 2 * n + 4 = 2 * n + 2 + 2 by ring]
   push_cast
   ring
 
-lemma formula_recurrence : ∀ n, difference (formula 0) n = 0 := by
-  intro n
-  rcases n with _ | m
-  · simp [difference, formula, stride]
-    norm_num [Nat.fib_add_two]
-  · simp only [difference, formula, stride, Nat.add_zero]
-    have d := fib_step (m + 2)
-    have e := fib_step (m + 1)
-    have g := fib_step m
-    rw [show m + 2 + 2 = m + 4 by ring, show m + 2 + 1 = m + 3 by ring] at d
-    rw [show m + 1 + 2 = m + 3 by ring, show m + 1 + 1 = m + 2 by ring] at e
-    push_cast
+lemma fr : ∀ n, difference (formula 0) n = 0 := by
+  rintro (_ | m)
+  · decide
+  · have d := fs (m + 2)
+    have e := fs (m + 1)
+    have g := fs m
+    simp only [difference, formula, stride, show ∀ k, 2 * (m + k) = 2 * m + 2 * k by intro; ring] at *
+    norm_num at d e g ⊢
     linear_combination (4 * (m + 5 : ℤ)) * d + (4 * (m + 5) * 3 - 24 * (m + 4) : ℤ) * e +
       ((4 * (m + 5) * 3 - 24 * (m + 4)) * 3 - 4 * (m + 5) + 44 * (m + 3) : ℤ) * g
 
-theorem closed_form : (fun n => circuits n 10) = formula 0 := by
+theorem cf : (fun n => circuits n 10) = formula 0 := by
   funext n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-    rcases n with _ | _ | _ | _ | m
-    · rw [f0]; rfl
-    · rw [f1]; simp [formula, stride]
-    · rw [f2]; simp [formula, stride]
-    · rw [f3]; simp [formula, stride]; decide
-    · show circuits (m + 4) 10 = formula 0 (m + 4)
-      have h1 := recurrence m
-      have h2 := formula_recurrence m
-      simp only [difference] at h1 h2
-      have e0 : circuits m 10 = formula 0 m := ih m (by omega)
-      have e1 : circuits (m + 1) 10 = formula 0 (m + 1) := ih (m + 1) (by omega)
-      have e2 : circuits (m + 2) 10 = formula 0 (m + 2) := ih (m + 2) (by omega)
-      have e3 : circuits (m + 3) 10 = formula 0 (m + 3) := ih (m + 3) (by omega)
-      linear_combination h1 - h2 + 6 * e3 - 11 * e2 + 6 * e1 - e0
+    rcases Nat.lt_or_ge n 8 with h | h
+    · interval_cases n <;> rw [ct] <;> decide +kernel
+    · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h
+      have p := fr (m + 4)
+      have q := fr (m + 3)
+      have r := fA m
+      simp only [difference, Nat.add_assoc] at p q r
+      norm_num at p q r
+      have i := fun k (hk : k < 8) => ih (m + k) (by omega)
+      linear_combination r - p + q - 7 * i 4 (by omega) - 17 * i 6 (by omega) + i 3 (by omega) +
+        17 * i 5 (by omega) + 7 * i 7 (by omega)
 
-/-! ## Clause 2: the series identity -/
+theorem rc (n : ℕ) : difference (fun m => circuits m 10) n = 0 := by
+  rw [cf]
+  exact fr n
 
-theorem series_identity : series 10 * (1 - 3 * PowerSeries.X + PowerSeries.X ^ 2) ^ 2 =
-    4 * PowerSeries.X ^ 2 * (2 - 3 * PowerSeries.X) := by
-  have expand : series 10 * (1 - 3 * PowerSeries.X + PowerSeries.X ^ 2) ^ 2 =
-      series 10 - (6 : ℤ) • (series 10 * PowerSeries.X ^ 1) + (11 : ℤ) • (series 10 * PowerSeries.X ^ 2) -
-        (6 : ℤ) • (series 10 * PowerSeries.X ^ 3) + series 10 * PowerSeries.X ^ 4 := by
+theorem si : series 10 * (1 - 3 * X + X ^ 2) ^ 2 = 4 * X ^ 2 * (2 - 3 * X) := by
+  have ex : series 10 * (1 - 3 * X + X ^ 2) ^ 2 = series 10 - (6 : ℤ) • (series 10 * X ^ 1) +
+      (11 : ℤ) • (series 10 * X ^ 2) - (6 : ℤ) • (series 10 * X ^ 3) + series 10 * X ^ 4 := by
     simp only [zsmul_eq_mul]; push_cast; ring
-  have rhs : (4 * PowerSeries.X ^ 2 * (2 - 3 * PowerSeries.X) : S) =
-      (8 : ℤ) • PowerSeries.X ^ 2 - (12 : ℤ) • PowerSeries.X ^ 3 := by
-    simp only [zsmul_eq_mul]; push_cast; ring
-  rw [expand, rhs]
+  rw [ex, show (4 * X ^ 2 * (2 - 3 * X) : S) = (8 : ℤ) • X ^ 2 - (12 : ℤ) • X ^ 3 by
+    simp only [zsmul_eq_mul]; push_cast; ring]
   ext n
-  simp only [map_sub, map_add, map_zsmul, smul_eq_mul, PowerSeries.coeff_mul_X_pow', PowerSeries.coeff_X_pow,
-    series, PowerSeries.coeff_mk]
+  simp only [map_sub, map_add, map_zsmul, smul_eq_mul, coeff_mul_X_pow', coeff_X_pow, series, coeff_mk]
+  have v : ∀ k, circuits k 10 = formula 0 k := fun k => congrFun cf k
   rcases n with _ | _ | _ | _ | m
-  · simp [f0]
-  · simp [f0, f1]
-  · simp [f0, f1, f2]
-  · simp [f0, f1, f2, f3]
-  · have h := recurrence m
+  · simp [v, formula]
+  · simp [v, formula, stride]
+  · simp [v, formula, stride]
+  · simp [v, formula, stride]; decide
+  · have h := rc m
     simp only [difference] at h
     simp only [show m + 1 + 1 + 1 + 1 = m + 4 by omega, show 1 ≤ m + 4 by omega, show 2 ≤ m + 4 by omega,
       show 3 ≤ m + 4 by omega, show 4 ≤ m + 4 by omega, if_true, show m + 4 - 1 = m + 3 by omega,
@@ -272,7 +149,6 @@ theorem series_identity : series 10 * (1 - 3 * PowerSeries.X + PowerSeries.X ^ 2
       show m + 4 ≠ 2 by omega, show m + 4 ≠ 3 by omega, if_false]
     linear_combination h
 
-end OMA.A121255Proof
+end OMA.Q
 
-theorem OMA.solution : type_of% @OMA.S_oeis_a121255.main :=
-  ⟨OMA.A121255Proof.recurrence, OMA.A121255Proof.series_identity, OMA.A121255Proof.closed_form⟩
+theorem OMA.solution : type_of% @OMA.S_oeis_a121255.main := ⟨OMA.Q.rc, OMA.Q.si, OMA.Q.cf⟩
